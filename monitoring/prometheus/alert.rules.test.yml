@@ -1,0 +1,74 @@
+# Unit tests for the alert rules:  promtool test rules monitoring/prometheus/alert.rules.test.yml
+# Each test feeds synthetic metric values and checks which alerts must (or must not) fire.
+rule_files:
+  - alert.rules.yml
+
+evaluation_interval: 15s
+
+tests:
+  # 1) The service stops answering -> NotesServiceDown fires after 30 s
+  - interval: 15s
+    input_series:
+      - series: 'up{job="notes-service", instance="app:8000"}'
+        values: "1 1 0 0 0 0"
+    alert_rule_test:
+      - eval_time: 15s
+        alertname: NotesServiceDown
+        exp_alerts: []
+      - eval_time: 75s
+        alertname: NotesServiceDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: notes-service
+              instance: app:8000
+            exp_annotations:
+              summary: "Notes service is not reachable by Prometheus"
+
+  # 2) /slow fails 20 % of the time while /notes is healthy -> HighErrorRate only for /slow
+  - interval: 15s
+    input_series:
+      - series: 'http_requests_total{endpoint="/slow", method="GET", status="200"}'
+        values: "0+12x10"
+      - series: 'http_requests_total{endpoint="/slow", method="GET", status="503"}'
+        values: "0+3x10"
+      - series: 'http_requests_total{endpoint="/notes", method="GET", status="200"}'
+        values: "0+300x10"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: HighErrorRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              endpoint: /slow
+            exp_annotations:
+              summary: "More than 10% of requests to /slow are failing"
+
+  # 3) Healthy traffic -> no error alert
+  - interval: 15s
+    input_series:
+      - series: 'http_requests_total{endpoint="/notes", method="GET", status="200"}'
+        values: "0+100x10"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: HighErrorRate
+        exp_alerts: []
+
+  # 4) Every /slow request takes 1-2 s -> SlowResponses fires for /slow
+  - interval: 15s
+    input_series:
+      - series: 'http_request_duration_seconds_bucket{endpoint="/slow", method="GET", le="1"}'
+        values: "0x10"
+      - series: 'http_request_duration_seconds_bucket{endpoint="/slow", method="GET", le="2"}'
+        values: "0+10x10"
+      - series: 'http_request_duration_seconds_bucket{endpoint="/slow", method="GET", le="+Inf"}'
+        values: "0+10x10"
+    alert_rule_test:
+      - eval_time: 2m30s
+        alertname: SlowResponses
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              endpoint: /slow
+            exp_annotations:
+              summary: "p95 latency of /slow is above 1 second"

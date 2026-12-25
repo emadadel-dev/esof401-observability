@@ -1,0 +1,33 @@
+groups:
+  - name: notes-service-alerts
+    rules:
+      - alert: NotesServiceDown
+        expr: up{job="notes-service"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Notes service is not reachable by Prometheus"
+
+      - alert: HighErrorRate
+        # share of 5xx responses of ONE endpoint over the last minute is above 10 %
+        # (per endpoint, so a failing endpoint is not hidden by healthy traffic)
+        expr: |
+          sum by (endpoint) (rate(http_requests_total{status=~"5.."}[1m]))
+            / sum by (endpoint) (rate(http_requests_total[1m])) > 0.10
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 10% of requests to {{ $labels.endpoint }} are failing"
+
+      - alert: SlowResponses
+        # 95th percentile latency of ONE endpoint above 1 second
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le, endpoint) (rate(http_request_duration_seconds_bucket[1m]))) > 1
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "p95 latency of {{ $labels.endpoint }} is above 1 second"

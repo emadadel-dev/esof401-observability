@@ -1,0 +1,38 @@
+digraph G {
+  rankdir=TB; bgcolor="white"; pad=0.3; nodesep=0.5; ranksep=0.55; newrank=true;
+  node [shape=box style="rounded,filled" fontname="Helvetica" fontsize=12 penwidth=1.2];
+  edge [fontname="Helvetica" fontsize=10 color="#555555"];
+
+  dev   [label="Developer\n(git push)" fillcolor="#eeeeee"];
+  gh    [label="GitHub repository" fillcolor="#eeeeee"];
+  subgraph cluster_ci { label="CI/CD - GitHub Actions"; style="rounded,dashed"; color="#888888"; fontname="Helvetica";
+    build [label="Build\n(pip install + lint)" fillcolor="#dbe9f6"];
+    test  [label="Test\n(pytest)" fillcolor="#dbe9f6"];
+    pkg   [label="Package\n(docker build)" fillcolor="#dbe9f6"];
+  }
+  ghcr  [label="GitHub Container\nRegistry (ghcr.io)" fillcolor="#dbe9f6"];
+
+  subgraph cluster_host { label="Docker Compose (one host / Codespace)"; style="rounded"; color="#444444"; fontname="Helvetica";
+    app   [label="notes-service\nFlask API :8000\n/health  /metrics" fillcolor="#fde3c8"];
+    prom  [label="Prometheus :9090\n+ alert rules" fillcolor="#e2f0d9"];
+    alloy [label="Grafana Alloy\n(log collector)" fillcolor="#efe0f5"];
+    loki  [label="Loki :3100" fillcolor="#efe0f5"];
+    graf  [label="Grafana :3000\ndashboard + logs" fillcolor="#fff2b3"];
+  }
+  user  [label="User / traffic script" fillcolor="#eeeeee"];
+
+  dev -> gh [label="code"];
+  gh -> build -> test -> pkg;
+  pkg -> ghcr [label="image"];
+  ghcr -> app [label=" deploy" style=dashed];
+  {rank=same; dev; gh; build; test; pkg;}
+  {rank=same; prom; app; user;}
+  {rank=same; graf; loki; alloy;}
+  graf -> loki -> alloy [style=invis];
+  user -> app [label="HTTP requests"];
+  prom -> app [label="scrape /metrics (5s)" color="#2e7d32" fontcolor="#2e7d32"];
+  app -> alloy [label="JSON logs (stdout)" color="#7b1fa2" fontcolor="#7b1fa2"];
+  alloy -> loki [label="push" color="#7b1fa2" fontcolor="#7b1fa2"];
+  graf -> prom [label="PromQL" color="#2e7d32" fontcolor="#2e7d32"];
+  graf -> loki [label="LogQL" color="#7b1fa2" fontcolor="#7b1fa2"];
+}
